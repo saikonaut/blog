@@ -1,18 +1,10 @@
 import type { GetServerSideProps } from 'next'
-import { type ExtendedRecordMap } from 'notion-types'
-import {
-  getBlockParentPage,
-  getBlockTitle,
-  getBlockValue,
-  getPageProperty,
-  idToUuid
-} from 'notion-utils'
 import RSS from 'rss'
 
 import * as config from '@/lib/config'
 import { getSiteMap } from '@/lib/get-site-map'
 import { getSocialImageUrl } from '@/lib/get-social-image-url'
-import { getCanonicalPageUrl } from '@/lib/map-page-url'
+import { getPublishedPosts } from '@/lib/notion-posts'
 
 export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
   if (req.method !== 'GET') {
@@ -24,7 +16,8 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
   }
 
   const siteMap = await getSiteMap()
-  const ttlMinutes = 24 * 60 // 24 hours
+  const posts = await getPublishedPosts()
+  const ttlMinutes = 1
   const ttlSeconds = ttlMinutes * 60
 
   const feed = new RSS({
@@ -35,41 +28,26 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
     ttl: ttlMinutes
   })
 
-  for (const pagePath of Object.keys(siteMap.canonicalPageMap)) {
-    const pageId = siteMap.canonicalPageMap[pagePath]!
-    const recordMap = siteMap.pageMap[pageId] as ExtendedRecordMap
-    if (!recordMap) continue
+  const pagePathById = new Map(
+    Object.entries(siteMap.canonicalPageMap).map(([path, pageId]) => [
+      pageId,
+      path
+    ])
+  )
 
-    const keys = Object.keys(recordMap?.block || {})
-    const block = getBlockValue(recordMap?.block?.[keys[0]!])
-    if (!block) continue
-
-    const parentPage = getBlockParentPage(block, recordMap)
-    const isBlogPost =
-      block.type === 'page' &&
-      block.parent_table === 'collection' &&
-      parentPage?.id === idToUuid(config.rootNotionPageId)
-    if (!isBlogPost) {
-      continue
+  for (const post of posts) {
+    const pageId = post.page.id
+    const path = pagePathById.get(pageId)
+    if (!path) {
+      throw new Error(`Notion blog post "${pageId}" has no canonical URL`)
     }
 
-    const title = getBlockTitle(block, recordMap) || config.name
-    const description =
-      getPageProperty<string>('Description', block, recordMap) ||
-      config.description
-    const url = getCanonicalPageUrl(config.site, recordMap)(pageId)
-    const lastUpdatedTime = getPageProperty<number>(
-      'Last Updated',
-      block,
-      recordMap
-    )
-    const publishedTime = getPageProperty<number>('Published', block, recordMap)
-    const date = lastUpdatedTime
-      ? new Date(lastUpdatedTime)
-      : publishedTime
-        ? new Date(publishedTime)
-        : new Date()
-    const socialImageUrl = getSocialImageUrl(pageId)
+    const title = post.title || config.name
+    const description = post.description || config.description
+    const url = `${config.host}/${path}`
+    const date = new Date(post.lastUpdated || post.publishedAt)
+    const socialImageUrl =
+      post.socialImageUrl || post.coverUrl || getSocialImageUrl(pageId)
 
     feed.item({
       title,

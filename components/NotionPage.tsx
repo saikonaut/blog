@@ -8,7 +8,8 @@ import {
   formatDate,
   getBlockTitle,
   getBlockValue,
-  getPageProperty
+  getPageProperty,
+  parsePageId
 } from 'notion-utils'
 import * as React from 'react'
 import BodyClassName from 'react-body-classname'
@@ -29,6 +30,7 @@ import { useDarkMode } from '@/lib/use-dark-mode'
 
 import { Footer } from './Footer'
 import { Loading } from './Loading'
+import { NotionBlogPosts } from './NotionBlogPosts'
 import { NotionPageHeader } from './NotionPageHeader'
 import { Page404 } from './Page404'
 import { PageAside } from './PageAside'
@@ -204,7 +206,10 @@ export function NotionPage({
   site,
   recordMap,
   error,
-  pageId
+  pageId,
+  blogPost,
+  blogPosts,
+  canonicalPageUrls
 }: types.PageProps) {
   const router = useRouter()
   const lite = useSearchParam('lite')
@@ -219,8 +224,20 @@ export function NotionPage({
     if (lite) params.lite = lite
 
     const searchParams = new URLSearchParams(params)
-    return site ? mapPageUrl(site, recordMap!, searchParams) : undefined
-  }, [site, recordMap, lite])
+    if (!site) return undefined
+
+    const fallbackMapPageUrl = mapPageUrl(site, recordMap!, searchParams)
+    return (targetPageId = '') => {
+      const normalizedPageId = parsePageId(targetPageId, { uuid: true })
+      const path = normalizedPageId
+        ? canonicalPageUrls?.[normalizedPageId]
+        : undefined
+
+      return path
+        ? [path, searchParams.toString()].filter(Boolean).join('?')
+        : fallbackMapPageUrl(targetPageId)
+    }
+  }, [site, recordMap, lite, canonicalPageUrls])
 
   const keys = Object.keys(recordMap?.block || {})
   const block = getBlockValue(recordMap?.block?.[keys[0]!])
@@ -228,6 +245,7 @@ export function NotionPage({
   // const isRootPage =
   //   parsePageId(block?.id) === parsePageId(site?.rootNotionPageId)
   const isBlogPost =
+    !!blogPost ||
     block?.type === 'page' && block?.parent_table === 'collection'
 
   const showTableOfContents = !!isBlogPost
@@ -252,7 +270,8 @@ export function NotionPage({
     return <Page404 site={site} pageId={pageId} error={error} />
   }
 
-  const title = getBlockTitle(block, recordMap) || site.name
+  const title = blogPost?.title || getBlockTitle(block, recordMap) || site.name
+  const isRootPage = pageId === site.rootNotionPageId
 
   console.log('notion page', {
     isDev: config.isDev,
@@ -272,16 +291,20 @@ export function NotionPage({
 
   const canonicalPageUrl = config.isDev
     ? undefined
-    : getCanonicalPageUrl(site, recordMap)(pageId)
+    : blogPost
+      ? `https://${site.domain}${blogPost.url}`
+      : getCanonicalPageUrl(site, recordMap)(pageId)
 
   const socialImage = mapImageUrl(
-    getPageProperty<string>('Social Image', block, recordMap) ||
+    blogPost?.socialImageUrl ||
+      getPageProperty<string>('Social Image', block, recordMap) ||
       (block as PageBlock).format?.page_cover ||
       config.defaultPageCover,
     block
   )
 
   const socialDescription =
+    blogPost?.description ||
     getPageProperty<string>('Description', block, recordMap) ||
     config.description
   if (!config.isServer) {
@@ -301,6 +324,7 @@ export function NotionPage({
         site={site}
         title={title}
         description={socialDescription}
+        author={blogPost?.author}
         image={socialImage}
         url={canonicalPageUrl}
         isBlogPost={isBlogPost}
@@ -312,7 +336,7 @@ export function NotionPage({
       <NotionRenderer
         bodyClassName={cs(
           styles.notion,
-          pageId === site.rootNotionPageId && 'index-page'
+          isRootPage && 'index-page'
         )}
         darkMode={isDarkMode}
         components={notionRendererComponents}
@@ -331,8 +355,12 @@ export function NotionPage({
         mapImageUrl={mapImageUrl}
         searchNotion={config.isSearchEnabled ? searchNotion : undefined}
         pageAside={pageAside}
-        footer={<Footer />}
+        footer={isRootPage ? undefined : <Footer />}
       />
+      {isRootPage && blogPosts?.length ? (
+        <NotionBlogPosts posts={blogPosts} />
+      ) : null}
+      {isRootPage && <Footer />}
     </>
   )
 }

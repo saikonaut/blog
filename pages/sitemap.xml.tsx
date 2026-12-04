@@ -17,10 +17,10 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
 
   const siteMap = await getSiteMap()
 
-  // cache for up to 8 hours
+  // Keep sitemap visibility changes aligned with the Notion content cache.
   res.setHeader(
     'Cache-Control',
-    'public, max-age=28800, stale-while-revalidate=28800'
+    'public, max-age=60, stale-while-revalidate=60'
   )
   res.setHeader('Content-Type', 'text/xml')
   res.write(createSitemap(siteMap))

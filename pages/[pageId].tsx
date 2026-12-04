@@ -14,6 +14,10 @@ export const getStaticProps: GetStaticProps<PageProps, Params> = async (
   try {
     const props = await resolveNotionPage(domain, rawPageId)
 
+    if (props.error?.statusCode === 404) {
+      return { notFound: true, revalidate: 60 }
+    }
+
     return { props, revalidate: 10 }
   } catch (err) {
     console.error('page error', domain, rawPageId, err)

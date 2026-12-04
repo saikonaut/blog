@@ -3,7 +3,12 @@ import {
   type SearchParams,
   type SearchResults
 } from 'notion-types'
-import { mergeRecordMaps } from 'notion-utils'
+import {
+  getBlockTitle,
+  getBlockValue,
+  mergeRecordMaps,
+  parsePageId
+} from 'notion-utils'
 import pMap from 'p-map'
 import pMemoize from 'p-memoize'
 
@@ -12,8 +17,9 @@ import {
   navigationLinks,
   navigationStyle
 } from './config'
+import { getSiteMap } from './get-site-map'
 import { getTweetsMap } from './get-tweets'
-import { notion } from './notion-api'
+import { getNotionClient, notion } from './notion-api'
 import { getPreviewImageMap } from './preview-images'
 
 // ---------------------------------------------------------------------------
@@ -29,13 +35,7 @@ const getNavigationLinkPages = pMemoize(
     if (navigationStyle !== 'default' && navigationLinkPageIds.length) {
       return pMap(
         navigationLinkPageIds,
-        async (navigationLinkPageId) =>
-          notion.getPage(navigationLinkPageId, {
-            chunkLimit: 1,
-            fetchMissingBlocks: false,
-            fetchCollections: false,
-            signFileUrls: false
-          }),
+        async (navigationLinkPageId) => notion.getPage(navigationLinkPageId),
         { concurrency: 4 }
       )
     }
@@ -388,5 +388,78 @@ export async function getPage(pageId: string): Promise<ExtendedRecordMap> {
 }
 
 export async function search(params: SearchParams): Promise<SearchResults> {
-  return notion.search(params)
+  const siteMap = await getSiteMap()
+  const allowedPageIds = new Set([
+    ...Object.keys(siteMap.pageMap),
+    ...siteMap.blogPostIds
+  ])
+  const ancestorId = parsePageId(params.ancestorId, { uuid: true })
+  if (!ancestorId || !allowedPageIds.has(ancestorId)) {
+    throw new Error(
+      `Notion search ancestor "${params.ancestorId}" is not publicly available`
+    )
+  }
+
+  const limit = Math.max(1, Math.min(params.limit ?? 20, 100))
+  const pages: Array<{ id: string }> = []
+  let cursor: string | undefined
+
+  do {
+    const response = await getNotionClient().search({
+      query: params.query,
+      filter: { property: 'object', value: 'page' },
+      page_size: 100,
+      ...(cursor ? { start_cursor: cursor } : {})
+    })
+
+    for (const result of response.results) {
+      if (result.object === 'page' && allowedPageIds.has(result.id)) {
+        pages.push({ id: result.id })
+        if (pages.length >= limit) break
+      }
+    }
+
+    if (pages.length >= limit) break
+    if (response.has_more && !response.next_cursor) {
+      throw new Error('Notion search pagination returned no next cursor')
+    }
+
+    cursor = response.next_cursor ?? undefined
+  } while (cursor)
+
+  const pageRecords = await pMap(
+    pages,
+    async ({ id }) => [id, await getPage(id)] as const,
+    { concurrency: 2 }
+  )
+
+  const recordMap =
+    pageRecords.length > 0
+      ? pageRecords
+          .slice(1)
+          .reduce(
+            (map, [, pageRecordMap]) => mergeRecordMaps(map, pageRecordMap),
+            pageRecords[0]![1]
+          )
+      : siteMap.pageMap[ancestorId] ?? (await getPage(ancestorId))
+
+  const results = pageRecords.map(([id, pageRecordMap]) => {
+    const block = getBlockValue(pageRecordMap.block[id])
+    const title = block ? getBlockTitle(block, pageRecordMap) : ''
+    return {
+      id,
+      isNavigable: true,
+      score: 1,
+      highlight: {
+        pathText: title,
+        text: title
+      }
+    }
+  })
+
+  return {
+    recordMap,
+    results,
+    total: results.length
+  }
 }

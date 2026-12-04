@@ -8,6 +8,7 @@ export function PageHead({
   site,
   title,
   description,
+  author,
   pageId,
   image,
   url,
@@ -15,6 +16,7 @@ export function PageHead({
 }: types.PageProps & {
   title?: string
   description?: string
+  author?: string
   image?: string
   url?: string
   isBlogPost?: boolean
@@ -116,7 +118,7 @@ export function PageHead({
             description,
             author: {
               '@type': 'Person',
-              name: config.author
+              name: author || config.author
             },
             image: socialImageUrl
           })}

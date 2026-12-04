@@ -2,6 +2,10 @@ import { type ParsedUrlQuery } from 'node:querystring'
 
 import { type ExtendedRecordMap, type PageMap } from 'notion-types'
 
+import type {
+  NotionBlogPostCard
+} from './notion-posts'
+
 export * from 'notion-types'
 
 export type NavigationStyle = 'default' | 'custom'
@@ -15,6 +19,9 @@ export interface PageProps {
   site?: Site
   recordMap?: ExtendedRecordMap
   pageId?: string
+  blogPost?: NotionBlogPostCard
+  blogPosts?: NotionBlogPostCard[]
+  canonicalPageUrls?: Record<string, string>
   error?: PageError
 }
 
@@ -48,6 +55,7 @@ export interface SiteMap {
   site: Site
   pageMap: PageMap
   canonicalPageMap: CanonicalPageMap
+  blogPostIds: string[]
 }
 
 export interface CanonicalPageMap {

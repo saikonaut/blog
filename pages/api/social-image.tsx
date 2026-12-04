@@ -12,8 +12,10 @@ import {
 } from 'notion-utils'
 
 import * as libConfig from '@/lib/config'
+import { getSiteMap } from '@/lib/get-site-map'
 import { mapImageUrl } from '@/lib/map-image-url'
 import { notion } from '@/lib/notion-api'
+import { getPublishedPosts } from '@/lib/notion-posts'
 import { type NotionPageInfo, type PageError } from '@/lib/types'
 
 export const runtime = 'edge'
@@ -163,6 +165,20 @@ export async function getNotionPageInfo({
   | { type: 'success'; data: NotionPageInfo }
   | { type: 'error'; error: PageError }
 > {
+  const [siteMap, blogPosts] = await Promise.all([
+    getSiteMap(),
+    getPublishedPosts()
+  ])
+  if (!siteMap.pageMap[pageId] && !siteMap.blogPostIds.includes(pageId)) {
+    return {
+      type: 'error',
+      error: {
+        statusCode: 404,
+        message: `Not found "${pageId}"`
+      }
+    }
+  }
+
   const recordMap = await notion.getPage(pageId)
 
   const keys = Object.keys(recordMap?.block || {})
@@ -173,6 +189,7 @@ export async function getNotionPageInfo({
   }
 
   const blockSpaceId = block.space_id
+  const blogPost = blogPosts.find((post) => post.page.id === pageId)
 
   if (
     blockSpaceId &&
@@ -189,6 +206,7 @@ export async function getNotionPageInfo({
   }
 
   const isBlogPost =
+    !!blogPost ||
     block.type === 'page' && block.parent_table === 'collection'
   const title = getBlockTitle(block, recordMap) || libConfig.name
 
@@ -200,7 +218,8 @@ export async function getNotionPageInfo({
     : undefined
 
   const imageBlockUrl = mapImageUrl(
-    getPageProperty<string>('Social Image', block, recordMap) ||
+    blogPost?.socialImageUrl ||
+      getPageProperty<string>('Social Image', block, recordMap) ||
       (block as PageBlock).format?.page_cover,
     block
   )
@@ -218,7 +237,9 @@ export async function getNotionPageInfo({
   ])
 
   const author =
-    getPageProperty<string>('Author', block, recordMap) || libConfig.author
+    blogPost?.author ||
+    getPageProperty<string>('Author', block, recordMap) ||
+    libConfig.author
 
   // const socialDescription =
   //   getPageProperty<string>('Description', block, recordMap) ||
@@ -229,7 +250,7 @@ export async function getNotionPageInfo({
   //   block,
   //   recordMap
   // )
-  const publishedTime = getPageProperty<number>('Published', block, recordMap)
+  const publishedTime = blogPost?.publishedAt
   const datePublished = publishedTime ? new Date(publishedTime) : undefined
   // const dateUpdated = lastUpdatedTime
   //   ? new Date(lastUpdatedTime)
