@@ -18,7 +18,9 @@ import { notion } from '@/lib/notion-api'
 import { getPublishedPosts } from '@/lib/notion-posts'
 import { type NotionPageInfo, type PageError } from '@/lib/types'
 
-export const runtime = 'nodejs'
+export const config = {
+  runtime: 'nodejs'
+}
 
 export default async function OGImage(
   req: NextApiRequest,
